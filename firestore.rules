@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// Conan's Safe — only the signed-in owner can see or change their own safe.
+// The history log is append-only: entries can't be edited or deleted, only marked as corrected.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validCounts(c) {
+      return c is map
+        && c.keys().hasAll(['b100', 'b50', 'b20', 'b10', 'b5'])
+        && c.keys().hasOnly(['b100', 'b50', 'b20', 'b10', 'b5'])
+        && c.b100 is int && c.b100 >= 0
+        && c.b50 is int && c.b50 >= 0
+        && c.b20 is int && c.b20 >= 0
+        && c.b10 is int && c.b10 >= 0
+        && c.b5 is int && c.b5 >= 0;
+    }
+
+    function isEmpty(c) {
+      return c.b100 == 0 && c.b50 == 0 && c.b20 == 0 && c.b10 == 0 && c.b5 == 0;
+    }
+
+    match /users/{uid}/envelopes/{id} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.kind in ['envelope', 'band']
+        && validCounts(request.resource.data.counts);
+      allow delete: if isOwner(uid) && isEmpty(resource.data.counts);
+    }
+
+    match /users/{uid}/log/{id} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.type in ['deposit', 'withdraw', 'reversal', 'envelope_created', 'envelope_renamed', 'envelope_removed']
+        && validCounts(request.resource.data.counts)
+        && request.resource.data.amount is int && request.resource.data.amount >= 0;
+      allow update: if isOwner(uid)
+        && !('reversedBy' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reversedBy']);
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
