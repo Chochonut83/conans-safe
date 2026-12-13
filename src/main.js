@@ -4,7 +4,7 @@ import { firebaseConfig } from './config.js';
 import { createLocalStore } from './store-local.js';
 import { biometricsAvailable, biometricsEnrolled, enrollBiometrics, unlockWithBiometrics, forgetBiometrics } from './lock.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const AUTO_LOCK_HIDDEN_MS = 30 * 1000; // lock if the app was in the background for 30 s
 const AUTO_LOCK_IDLE_MS = 5 * 60 * 1000; // lock after 5 min without a tap
 
@@ -45,11 +45,13 @@ const ICON = {
     '<svg viewBox="0 0 24 24"><path d="M7.5 4.6A8.5 8.5 0 0 1 20.5 12v1.5"/><path d="M3.5 15.5V12a8.5 8.5 0 0 1 2-5.5"/><path d="M7 18.5c.6-1.4 1-3 1-4.5v-2a4 4 0 0 1 8 0v1.5"/><path d="M12 12v2.5c0 2.6-.8 5-2.2 7"/><path d="M16 16.5c-.2 1.6-.6 3.1-1.3 4.5"/><path d="M19.8 16.8c-.1.7-.3 1.4-.5 2"/></svg>',
   undo: '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  move: '<svg viewBox="0 0 24 24"><path d="M4 8h13M13.5 4.5 17 8l-3.5 3.5"/><path d="M20 16H7M10.5 12.5 7 16l3.5 3.5"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
 };
 
 // ---------------------------------------------------------------- state
-const blankForm = () => ({ envId: '', counts: emptyCounts(), note: '' });
+const blankForm = () => ({ envId: '', toId: '', counts: emptyCounts(), note: '' });
 const state = {
   store: null,
   phase: 'boot', // boot | auth | bio-setup | locked | app
@@ -57,7 +59,7 @@ const state = {
   envelopes: [],
   log: [],
   loaded: false,
-  forms: { deposit: blankForm(), withdraw: blankForm() },
+  forms: { deposit: blankForm(), withdraw: blankForm(), move: blankForm() },
   logFilter: 'all',
   logEnv: '',
   authMode: 'signin',
@@ -264,6 +266,7 @@ const TABS = [
   ['safe', 'Safe'],
   ['deposit', 'Deposit'],
   ['withdraw', 'Withdraw'],
+  ['move', 'Move'],
   ['log', 'Log'],
 ];
 function renderShell() {
@@ -368,35 +371,45 @@ function envCard(e) {
   </button>`;
 }
 
-// ---------------------------------------------------------------- Deposit / Withdraw tabs
-function viewMove(type) {
-  const f = state.forms[type];
-  const isDep = type === 'deposit';
-  const envs = state.envelopes;
-  if (!envs.length) {
-    return `<h2 class="page-title">${isDep ? 'Deposit' : 'Withdraw'}</h2>${emptyEnvelopes()}`;
-  }
-  if (f.envId && !envs.find((e) => e.id === f.envId)) f.envId = '';
-  if (!f.envId && envs.length === 1) f.envId = envs[0].id;
-  const env = envs.find((e) => e.id === f.envId);
+// ---------------------------------------------------------------- Deposit / Withdraw / Move tabs
+const MOVE_TEXT = {
+  deposit: { title: 'Deposit', sub: 'How many of each bill are going in?', pick: 'Into', doing: 'Depositing', note: 'e.g. Paycheque, garage sale' },
+  withdraw: { title: 'Withdraw', sub: 'How many of each bill are coming out?', pick: 'From', doing: 'Withdrawing', note: 'e.g. Rent, groceries' },
+  move: { title: 'Move', sub: 'Shift bills from one envelope or band to another. The safe total stays the same.', pick: 'From', doing: 'Moving', note: 'e.g. Banding up twenties' },
+};
+const limited = (type) => type === 'withdraw' || type === 'move';
 
-  const picker = envs
+function envChips(type, selectedId, { role = 'from', exclude = '', allowEmpty = true } = {}) {
+  return state.envelopes
+    .filter((e) => e.id !== exclude)
     .map((e) => {
       const t = totalOf(e.counts);
-      const disabled = !isDep && t === 0;
-      return `<button class="env-chip ${e.id === f.envId ? 'selected' : ''}" data-action="pick-env" data-type="${type}" data-id="${e.id}" ${disabled ? 'disabled' : ''}>
+      const disabled = !allowEmpty && t === 0;
+      return `<button class="env-chip ${e.id === selectedId ? 'selected' : ''}" data-action="pick-env" data-type="${type}" data-role="${role}" data-id="${e.id}" ${disabled ? 'disabled' : ''}>
         <span class="env-chip-icon">${ICON[e.kind] || ICON.envelope}</span>
         <span><span class="env-chip-name">${esc(e.name)}</span><span class="env-chip-amt">${money(t)}</span></span>
       </button>`;
     })
     .join('');
+}
+
+function viewMove(type) {
+  const f = state.forms[type];
+  const T = MOVE_TEXT[type];
+  const envs = state.envelopes;
+  if (!envs.length) return `<h2 class="page-title">${T.title}</h2>${emptyEnvelopes()}`;
+  if (f.envId && !envs.find((e) => e.id === f.envId)) f.envId = '';
+  if (type === 'move' && f.toId && (f.toId === f.envId || !envs.find((e) => e.id === f.toId))) f.toId = '';
+  if (!f.envId && envs.length === 1 && type !== 'move') f.envId = envs[0].id;
+  const env = envs.find((e) => e.id === f.envId);
+  const lim = limited(type);
 
   const rows = BILLS.map((b) => {
     const have = env?.counts?.[b.key] || 0;
     const v = f.counts[b.key] || '';
     return `
     <div class="bill-row" data-bill="${b.key}">
-      <div class="bill-left">${billPic(b, 'big')}${!isDep && env ? `<span class="have">${have} in envelope</span>` : ''}</div>
+      <div class="bill-left">${billPic(b, 'big')}${lim && env ? `<span class="have">${have} available</span>` : ''}</div>
       <div class="stepper">
         <button class="step" data-action="step" data-type="${type}" data-bill="${b.key}" data-d="-1" aria-label="One less ${b.label}">${ICON.minus}</button>
         <input class="count" data-key="${type}-${b.key}" data-type="${type}" data-bill="${b.key}" inputmode="numeric" pattern="[0-9]*" placeholder="0" value="${v}" aria-label="Number of ${b.label} bills" />
@@ -406,20 +419,30 @@ function viewMove(type) {
     </div>`;
   }).join('');
 
+  const newChip = (role) =>
+    `<button class="env-chip new" data-action="new-env" data-type="${type}" data-role="${role}">${ICON.plus}<span>New envelope / band</span></button>`;
+
+  const toPicker =
+    type === 'move'
+      ? `<div class="field-label move-to-label">${ICON.down}To</div>
+         <div class="env-picker">${envChips(type, f.toId, { role: 'to', exclude: f.envId })}${newChip('to')}</div>`
+      : '';
+
   return `
-  <h2 class="page-title">${isDep ? 'Deposit' : 'Withdraw'}</h2>
-  <p class="muted page-sub">${isDep ? 'How many of each bill are going in?' : 'How many of each bill are coming out?'}</p>
-  <div class="field-label">${isDep ? 'Into' : 'From'}</div>
+  <h2 class="page-title">${T.title}</h2>
+  <p class="muted page-sub">${T.sub}</p>
+  <div class="field-label">${T.pick}</div>
   <div class="env-picker">
-    ${picker}
-    ${isDep ? `<button class="env-chip new" data-action="new-env" data-type="deposit">${ICON.plus}<span>New envelope / band</span></button>` : ''}
+    ${envChips(type, f.envId, { allowEmpty: !lim })}
+    ${type === 'deposit' ? newChip('from') : ''}
   </div>
+  ${toPicker}
   <div class="bills-card ${env ? '' : 'dim'}">${rows}</div>
   <label class="field-label" for="note-${type}">Note <span class="muted">(optional)</span></label>
-  <input id="note-${type}" class="text" data-key="note-${type}" data-note="${type}" maxlength="80" placeholder="${isDep ? 'e.g. Paycheque, garage sale' : 'e.g. Rent, groceries'}" value="${esc(f.note)}" />
+  <input id="note-${type}" class="text" data-key="note-${type}" data-note="${type}" maxlength="80" placeholder="${T.note}" value="${esc(f.note)}" />
   <div class="move-bar">
     <div class="move-sum">
-      <div class="move-label">${isDep ? 'Depositing' : 'Withdrawing'}</div>
+      <div class="move-label">${T.doing}</div>
       <div class="move-total" id="mv-total">$0</div>
       <div class="move-count" id="mv-count">0 bills</div>
     </div>
@@ -434,6 +457,7 @@ function viewMove(type) {
 function updateMoveTotals() {
   const type = state.tab;
   const f = state.forms[type];
+  if (!f) return;
   const t = totalOf(f.counts);
   const n = billCountOf(f.counts);
   const env = state.envelopes.find((e) => e.id === f.envId);
@@ -446,7 +470,8 @@ function updateMoveTotals() {
     if (s) s.textContent = money((f.counts[b.key] || 0) * b.value);
   });
   let hint = '';
-  if (!env) hint = `Pick an envelope or band ${type === 'deposit' ? 'to put the money into' : 'to take the money from'}.`;
+  if (!env) hint = type === 'deposit' ? 'Pick an envelope or band to put the money into.' : 'Pick an envelope or band to take the money from.';
+  else if (type === 'move' && !f.toId) hint = 'Pick where the money is going.';
   else if (!t) hint = 'Enter how many of each bill.';
   $('#mv-review').disabled = !!hint;
   $('#mv-hint').textContent = hint;
@@ -456,7 +481,7 @@ function setCount(type, key, value) {
   const f = state.forms[type];
   let n = Math.max(0, Math.floor(Number(String(value).replace(/\D/g, '')) || 0));
   if (n > 99999) n = 99999;
-  if (type === 'withdraw') {
+  if (limited(type)) {
     const env = state.envelopes.find((e) => e.id === f.envId);
     const have = env?.counts?.[key] || 0;
     if (n > have) {
@@ -473,6 +498,8 @@ function openReview(type) {
   const f = state.forms[type];
   const env = state.envelopes.find((e) => e.id === f.envId);
   if (!env) return;
+  const to = type === 'move' ? state.envelopes.find((e) => e.id === f.toId) : null;
+  if (type === 'move' && !to) return;
   const c = cleanCounts(f.counts);
   const t = totalOf(c);
   if (!t) return;
@@ -482,17 +509,27 @@ function openReview(type) {
   const lines = BILLS.filter((b) => c[b.key])
     .map((b) => `<tr><td>${billPic(b)}</td><td class="num">× ${c[b.key]}</td><td class="num">${money(c[b.key] * b.value)}</td></tr>`)
     .join('');
+  const title = { deposit: 'Confirm deposit', withdraw: 'Confirm withdrawal', move: 'Confirm move' }[type];
+  const where =
+    type === 'move'
+      ? `<strong>${esc(env.name)}</strong> → <strong>${esc(to.name)}</strong>`
+      : `${isDep ? 'Into' : 'From'} <strong>${esc(env.name)}</strong>`;
+  const balances =
+    `<div class="balance-line"><span>${esc(env.name)}</span><span>${money(before)} → <strong>${money(after)}</strong></span></div>` +
+    (to ? `<div class="balance-line"><span>${esc(to.name)}</span><span>${money(totalOf(to.counts))} → <strong>${money(totalOf(to.counts) + t)}</strong></span></div>` : '');
+  const btnClass = { deposit: 'gold', withdraw: 'danger', move: 'gold' }[type];
+  const verb = { deposit: 'Deposit', withdraw: 'Withdraw', move: 'Move' }[type];
   openSheet(`
-    <h2>${isDep ? 'Confirm deposit' : 'Confirm withdrawal'}</h2>
-    <p class="muted">${isDep ? 'Into' : 'From'} <strong>${esc(env.name)}</strong> · ${esc(fmtFull(Date.now()))}</p>
+    <h2>${title}</h2>
+    <p class="muted">${where} · ${esc(fmtFull(Date.now()))}</p>
     <table class="bill-table review"><tbody>${lines}</tbody>
       <tfoot><tr><td>Total</td><td class="num">${plural(billCountOf(c), 'bill')}</td><td class="num">${money(t)}</td></tr></tfoot></table>
-    <div class="balance-line"><span>${esc(env.name)}</span><span>${money(before)} → <strong>${money(after)}</strong></span></div>
+    <div class="stack-tight">${balances}</div>
     ${f.note ? `<p class="note-quote">“${esc(f.note)}”</p>` : ''}
     <p class="form-error" role="alert"></p>
     <div class="sheet-actions">
       <button class="btn ghost" data-action="close-sheet">Back</button>
-      <button class="btn ${isDep ? 'gold' : 'danger'}" data-action="confirm-move" data-type="${type}">${ICON.check}<span>${isDep ? 'Deposit' : 'Withdraw'} ${money(t)}</span></button>
+      <button class="btn ${btnClass}" data-action="confirm-move" data-type="${type}">${ICON.check}<span>${verb} ${money(t)}</span></button>
     </div>`);
 }
 
@@ -500,13 +537,19 @@ async function confirmMove(type, btn) {
   const f = state.forms[type];
   btn.disabled = true;
   try {
-    const entry = await state.store.move(type, f.envId, f.counts, f.note.trim());
+    const entry =
+      type === 'move'
+        ? await state.store.transfer(f.envId, f.toId, f.counts, f.note.trim())
+        : await state.store.move(type, f.envId, f.counts, f.note.trim());
     closeSheet();
-    const envId = f.envId;
-    state.forms[type] = blankForm();
-    state.forms[type].envId = envId;
+    const keep = { envId: f.envId, toId: f.toId };
+    state.forms[type] = { ...blankForm(), ...keep };
     renderMain();
-    toast(`${type === 'deposit' ? 'Deposited' : 'Withdrew'} ${money(entry.amount)} ${type === 'deposit' ? 'into' : 'from'} "${entry.envelopeName}".`, 'ok');
+    const msg =
+      type === 'move'
+        ? `Moved ${money(entry.amount)} from "${entry.envelopeName}" to "${entry.toEnvelopeName}".`
+        : `${type === 'deposit' ? 'Deposited' : 'Withdrew'} ${money(entry.amount)} ${type === 'deposit' ? 'into' : 'from'} "${entry.envelopeName}".`;
+    toast(msg, 'ok');
   } catch (e) {
     btn.disabled = false;
     const el = $('.sheet .form-error');
@@ -520,8 +563,9 @@ function viewLog() {
   let items = state.log;
   if (f === 'in') items = items.filter((l) => l.direction === 'in');
   if (f === 'out') items = items.filter((l) => l.direction === 'out');
+  if (f === 'move') items = items.filter((l) => l.direction === 'move');
   if (f === 'fix') items = items.filter((l) => l.type === 'reversal' || l.reversedBy);
-  if (state.logEnv) items = items.filter((l) => l.envelopeId === state.logEnv);
+  if (state.logEnv) items = items.filter((l) => l.envelopeId === state.logEnv || l.toEnvelopeId === state.logEnv);
 
   const envOptions = [...new Map(state.log.map((l) => [l.envelopeId, l.envelopeName])).entries()]
     .map(([id, name]) => {
@@ -547,7 +591,7 @@ function viewLog() {
   return `
   <h2 class="page-title">History</h2>
   <div class="filters">
-    ${[['all', 'All'], ['in', 'In'], ['out', 'Out'], ['fix', 'Corrections']]
+    ${[['all', 'All'], ['in', 'In'], ['out', 'Out'], ['move', 'Moves'], ['fix', 'Corrections']]
       .map(([k, l]) => `<button class="filter ${f === k ? 'on' : ''}" data-action="log-filter" data-f="${k}">${l}</button>`)
       .join('')}
   </div>
@@ -557,7 +601,8 @@ function viewLog() {
 }
 
 function logTitle(l) {
-  if (l.type === 'reversal') return `Correction — undid ${l.originalType === 'deposit' ? 'a deposit' : 'a withdrawal'}`;
+  if (l.type === 'reversal') return `Correction — undid ${{ deposit: 'a deposit', withdraw: 'a withdrawal', transfer: 'a move' }[l.originalType] || 'an entry'}`;
+  if (l.type === 'transfer') return 'Moved';
   if (l.type === 'envelope_created') return `New ${(KIND_LABEL[l.kind] || 'envelope').toLowerCase()} created`;
   if (l.type === 'envelope_renamed') return `Renamed from "${l.from}"`;
   if (l.type === 'envelope_removed') return 'Removed';
@@ -567,13 +612,14 @@ function logTitle(l) {
 function logItem(l) {
   const dir = l.direction || 'none';
   const sign = dir === 'in' ? '+' : dir === 'out' ? '−' : '';
-  const icon = dir === 'in' ? ICON.deposit : dir === 'out' ? ICON.withdraw : ICON[l.kind] || ICON.envelope;
+  const icon = dir === 'in' ? ICON.deposit : dir === 'out' ? ICON.withdraw : dir === 'move' ? ICON.move : ICON[l.kind] || ICON.envelope;
+  const where = l.toEnvelopeId ? `${l.envelopeName} → ${l.toEnvelopeName}` : l.envelopeName;
   return `
   <button class="log-item ${l.reversedBy ? 'reversed' : ''}" data-action="open-log" data-id="${l.id}">
     <span class="log-icon ${dir}">${l.type === 'reversal' ? ICON.undo : icon}</span>
     <span class="log-main">
       <span class="log-title">${esc(logTitle(l))}</span>
-      <span class="log-meta">${esc(fmtTime(tsOf(l)))} · ${esc(l.envelopeName)}${l.reversedBy ? ' · <span class="badge">Corrected</span>' : ''}</span>
+      <span class="log-meta">${esc(fmtTime(tsOf(l)))} · ${esc(where)}${l.reversedBy ? ' · <span class="badge">Corrected</span>' : ''}</span>
       ${l.amount ? `<span class="log-bills">${esc(billsSummary(l.counts))}</span>` : ''}
       ${l.note ? `<span class="log-note">“${esc(l.note)}”</span>` : ''}
     </span>
@@ -584,7 +630,8 @@ function logItem(l) {
 function openLogEntry(id) {
   const l = state.log.find((x) => x.id === id);
   if (!l) return;
-  const canFix = (l.type === 'deposit' || l.type === 'withdraw') && !l.reversedBy;
+  const canFix = ['deposit', 'withdraw', 'transfer'].includes(l.type) && !l.reversedBy;
+  const isMove = l.direction === 'move';
   const lines = BILLS.filter((b) => l.counts?.[b.key])
     .map((b) => `<tr><td>${billPic(b)}</td><td class="num">× ${l.counts[b.key]}</td><td class="num">${money(l.counts[b.key] * b.value)}</td></tr>`)
     .join('');
@@ -594,9 +641,16 @@ function openLogEntry(id) {
     <h2>${esc(logTitle(l))}</h2>
     <p class="muted">${esc(fmtFull(tsOf(l)))}</p>
     <dl class="details">
-      <dt>Envelope / band</dt><dd>${esc(l.envelopeName)}</dd>
-      ${l.amount ? `<dt>Amount</dt><dd class="${l.direction}">${l.direction === 'in' ? '+' : '−'}${money(l.amount)}</dd>` : ''}
-      ${l.envelopeBalanceAfter != null ? `<dt>Envelope after</dt><dd>${money(l.envelopeBalanceAfter)}</dd>` : ''}
+      ${
+        isMove
+          ? `<dt>From</dt><dd>${esc(l.envelopeName)}</dd><dt>To</dt><dd>${esc(l.toEnvelopeName)}</dd>
+             ${l.amount ? `<dt>Amount moved</dt><dd class="move">${money(l.amount)}</dd>` : ''}
+             ${l.envelopeBalanceAfter != null ? `<dt>${esc(l.envelopeName)} after</dt><dd>${money(l.envelopeBalanceAfter)}</dd>` : ''}
+             ${l.toBalanceAfter != null ? `<dt>${esc(l.toEnvelopeName)} after</dt><dd>${money(l.toBalanceAfter)}</dd>` : ''}`
+          : `<dt>Envelope / band</dt><dd>${esc(l.envelopeName)}</dd>
+             ${l.amount ? `<dt>Amount</dt><dd class="${l.direction}">${l.direction === 'in' ? '+' : '−'}${money(l.amount)}</dd>` : ''}
+             ${l.envelopeBalanceAfter != null ? `<dt>Envelope after</dt><dd>${money(l.envelopeBalanceAfter)}</dd>` : ''}`
+      }
       ${l.safeBalanceAfter != null ? `<dt>Safe after</dt><dd>${money(l.safeBalanceAfter)}</dd>` : ''}
       ${l.note ? `<dt>Note</dt><dd>${esc(l.note)}</dd>` : ''}
       ${fixedBy ? `<dt>Corrected</dt><dd>${esc(fmtFull(tsOf(fixedBy)))}</dd>` : ''}
@@ -631,10 +685,10 @@ async function reverseEntry(id, btn) {
 }
 
 // ---------------------------------------------------------------- envelopes
-function openNewEnvelope(fromType) {
+function openNewEnvelope(fromType, role) {
   openSheet(`
     <h2>New envelope or band</h2>
-    <form data-form="new-env" data-from="${fromType || ''}">
+    <form data-form="new-env" data-from="${fromType || ''}" data-role="${role || ''}">
       <div class="kind-toggle">
         <label><input type="radio" name="kind" value="envelope" checked /><span>${ICON.envelope}Envelope</span></label>
         <label><input type="radio" name="kind" value="band" /><span>${ICON.band}Band</span></label>
@@ -653,7 +707,7 @@ function openEnvelope(id) {
   const e = state.envelopes.find((x) => x.id === id);
   if (!e) return;
   const t = totalOf(e.counts);
-  const recent = state.log.filter((l) => l.envelopeId === id).slice(0, 5);
+  const recent = state.log.filter((l) => l.envelopeId === id || l.toEnvelopeId === id).slice(0, 5);
   openSheet(`
     <div class="sheet-env-head">
       <span class="env-icon ${e.kind}">${ICON[e.kind] || ICON.envelope}</span>
@@ -663,9 +717,10 @@ function openEnvelope(id) {
     <table class="bill-table"><tbody>
       ${BILLS.map((b) => `<tr><td>${billPic(b)}</td><td class="num">${e.counts[b.key]}</td><td class="num">${money(e.counts[b.key] * b.value)}</td></tr>`).join('')}
     </tbody></table>
-    <div class="sheet-actions two">
+    <div class="sheet-actions two three">
       <button class="btn gold" data-action="goto-move" data-type="deposit" data-id="${e.id}">${ICON.deposit}<span>Deposit</span></button>
       <button class="btn ghost" data-action="goto-move" data-type="withdraw" data-id="${e.id}" ${t ? '' : 'disabled'}>${ICON.withdraw}<span>Withdraw</span></button>
+      <button class="btn ghost" data-action="goto-move" data-type="move" data-id="${e.id}" ${t && state.envelopes.length > 1 ? '' : 'disabled'}>${ICON.move}<span>Move</span></button>
     </div>
     ${recent.length ? `<h3 class="card-title">Recent</h3><div class="log-list compact">${recent.map(logItem).join('')}</div>` : ''}
     <form class="rename" data-form="rename-env" data-id="${e.id}">
@@ -828,7 +883,7 @@ document.addEventListener('click', async (ev) => {
       break;
     }
     case 'new-env':
-      openNewEnvelope(type);
+      openNewEnvelope(type, btn.dataset.role);
       break;
     case 'open-env':
       openEnvelope(id);
@@ -836,6 +891,7 @@ document.addEventListener('click', async (ev) => {
     case 'goto-move':
       closeSheet();
       state.forms[type].envId = id;
+      if (state.forms[type].toId === id) state.forms[type].toId = '';
       state.tab = type;
       renderMain();
       break;
@@ -848,15 +904,21 @@ document.addEventListener('click', async (ev) => {
         err(e.message);
       }
       break;
-    case 'pick-env':
-      state.forms[type].envId = id;
-      if (type === 'withdraw') {
-        // trim anything above what the new envelope holds
-        const env = state.envelopes.find((e) => e.id === id);
-        BILLS.forEach((b) => (state.forms.withdraw.counts[b.key] = Math.min(state.forms.withdraw.counts[b.key], env?.counts?.[b.key] || 0)));
+    case 'pick-env': {
+      const f = state.forms[type];
+      if (btn.dataset.role === 'to') f.toId = id;
+      else {
+        f.envId = id;
+        if (f.toId === id) f.toId = '';
+        if (limited(type)) {
+          // trim anything above what the newly picked envelope holds
+          const env = state.envelopes.find((e) => e.id === id);
+          BILLS.forEach((b) => (f.counts[b.key] = Math.min(f.counts[b.key], env?.counts?.[b.key] || 0)));
+        }
       }
       renderMain();
       break;
+    }
     case 'step': {
       const f = state.forms[type];
       const key = btn.dataset.bill;
@@ -947,7 +1009,8 @@ document.addEventListener('submit', async (ev) => {
         const newId = await state.store.createEnvelope(name, String(fd.get('kind')));
         closeSheet();
         const from = form.dataset.from;
-        if (from) state.forms[from].envId = newId;
+        if (from && form.dataset.role === 'to') state.forms[from].toId = newId;
+        else if (from) state.forms[from].envId = newId;
         else state.forms.deposit.envId = newId;
         toast(`"${name}" created.`, 'ok');
         renderMain();

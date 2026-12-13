@@ -1,7 +1,7 @@
 // Canadian bills tracked by Conan's Safe, largest first. Colours follow the real notes.
 export const BILLS = [
-  { key: 'b100', value: 100, label: '$100', color: '#a8743e', photo: 'https://live.staticflickr.com/65535/53480921173_d041a0a09d_b.jpg' },
-  { key: 'b50', value: 50, label: '$50', color: '#c8473d', photo: 'https://live.staticflickr.com/65535/53480843708_162117e9b0_b.jpg' },
+  { key: 'b100', value: 100, label: '$100', color: '#a8743e', photo: './bills/b100.jpg' },
+  { key: 'b50', value: 50, label: '$50', color: '#c8473d', photo: './bills/b50.jpg' },
   { key: 'b20', value: 20, label: '$20', color: '#3f9a5a', photo: 'https://live.staticflickr.com/7087/7129211887_2a307a3561_b.jpg' },
   { key: 'b10', value: 10, label: '$10', color: '#8a5bb5', photo: 'https://live.staticflickr.com/65535/8693039429_c512be1b6d_b.jpg' },
   { key: 'b5', value: 5, label: '$5', color: '#3b82c4', photo: 'https://live.staticflickr.com/65535/8693039417_427c833f9f_b.jpg' },
@@ -55,6 +55,7 @@ export const money = (n) => cad.format(n || 0);
 export const LOG_LABELS = {
   deposit: 'Deposit',
   withdraw: 'Withdrawal',
+  transfer: 'Move',
   reversal: 'Correction',
   envelope_created: 'Created',
   envelope_renamed: 'Renamed',

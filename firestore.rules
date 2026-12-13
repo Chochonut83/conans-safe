@@ -38,7 +38,7 @@ service cloud.firestore {
     match /users/{uid}/log/{id} {
       allow read: if isOwner(uid);
       allow create: if isOwner(uid)
-        && request.resource.data.type in ['deposit', 'withdraw', 'reversal', 'envelope_created', 'envelope_renamed', 'envelope_removed']
+        && request.resource.data.type is string
         && validCounts(request.resource.data.counts)
         && request.resource.data.amount is int && request.resource.data.amount >= 0;
       allow update: if isOwner(uid)

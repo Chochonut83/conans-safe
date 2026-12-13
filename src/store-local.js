@@ -81,11 +81,47 @@ export function createLocalStore() {
       save();
       return entry;
     },
+    async transfer(fromId, toId, counts, note) {
+      const from = data.envelopes[fromId];
+      const to = data.envelopes[toId];
+      if (!from || !to) throw new Error('That envelope no longer exists.');
+      if (fromId === toId) throw new Error('Pick two different envelopes.');
+      const c = cleanCounts(counts);
+      from.counts = applyCounts(from.counts, c, -1, from.name);
+      to.counts = applyCounts(to.counts, c, 1, to.name);
+      const entry = addLog({
+        type: 'transfer', direction: 'move',
+        envelopeId: fromId, envelopeName: from.name, toEnvelopeId: toId, toEnvelopeName: to.name,
+        counts: c, amount: totalOf(c), note: note || '',
+        envelopeBalanceAfter: totalOf(from.counts), toBalanceAfter: totalOf(to.counts),
+        safeBalanceAfter: totalOf(sumCounts(Object.values(data.envelopes).map((e) => e.counts))),
+      });
+      save();
+      return entry;
+    },
     async reverse(logId, note) {
       const orig = data.log.find((l) => l.id === logId);
       if (!orig) throw new Error('Entry not found.');
       if (orig.reversedBy) throw new Error('This entry was already corrected.');
-      if (orig.type !== 'deposit' && orig.type !== 'withdraw') throw new Error('Only deposits and withdrawals can be corrected.');
+      if (!['deposit', 'withdraw', 'transfer'].includes(orig.type)) throw new Error('Only deposits, withdrawals and moves can be corrected.');
+      if (orig.type === 'transfer') {
+        // put the bills back: out of the destination, into the source
+        const src = data.envelopes[orig.toEnvelopeId];
+        const dst = data.envelopes[orig.envelopeId];
+        if (!src || !dst) throw new Error('One of those envelopes was removed, so this move can\'t be corrected.');
+        src.counts = applyCounts(src.counts, orig.counts, -1, src.name);
+        dst.counts = applyCounts(dst.counts, orig.counts, 1, dst.name);
+        const entry = addLog({
+          type: 'reversal', direction: 'move', reverses: orig.id, originalType: 'transfer',
+          envelopeId: src.id, envelopeName: src.name, toEnvelopeId: dst.id, toEnvelopeName: dst.name,
+          counts: cleanCounts(orig.counts), amount: orig.amount, note: note || '',
+          envelopeBalanceAfter: totalOf(src.counts), toBalanceAfter: totalOf(dst.counts),
+          safeBalanceAfter: totalOf(sumCounts(Object.values(data.envelopes).map((e) => e.counts))),
+        });
+        orig.reversedBy = entry.id;
+        save();
+        return entry;
+      }
       const env = data.envelopes[orig.envelopeId];
       if (!env) throw new Error(`"${orig.envelopeName}" was removed, so this entry can't be corrected.`);
       const sign = orig.type === 'deposit' ? -1 : 1;

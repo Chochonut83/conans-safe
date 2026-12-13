@@ -210,6 +210,37 @@ export function createFirebaseStore(config) {
       return { id: logRef.id, ...entry };
     }),
 
+    transfer: wrap(async (fromId, toId, counts, note) => {
+      if (fromId === toId) throw new Error('Pick two different envelopes.');
+      const b = base();
+      const c = cleanCounts(counts);
+      const fromRef = doc(db, b, 'envelopes', fromId);
+      const toRef = doc(db, b, 'envelopes', toId);
+      const logRef = doc(collection(db, b, 'log'));
+      let entry;
+      await runTransaction(db, async (tx) => {
+        const fs = await tx.get(fromRef);
+        const ts = await tx.get(toRef);
+        if (!fs.exists() || !ts.exists()) throw new Error('That envelope no longer exists.');
+        const from = fs.data();
+        const to = ts.data();
+        const nextFrom = applyCounts(from.counts, c, -1, from.name);
+        const nextTo = applyCounts(to.counts, c, 1, to.name);
+        entry = {
+          type: 'transfer', direction: 'move',
+          envelopeId: fromId, envelopeName: from.name, toEnvelopeId: toId, toEnvelopeName: to.name,
+          counts: c, amount: totalOf(c), note: note || '',
+          envelopeBalanceAfter: totalOf(nextFrom), toBalanceAfter: totalOf(nextTo),
+          safeBalanceAfter: totalOf(sumCounts(latestEnvelopes.map((e) => e.counts))),
+          clientTs: Date.now(), ts: serverTimestamp(),
+        };
+        tx.update(fromRef, { counts: nextFrom });
+        tx.update(toRef, { counts: nextTo });
+        tx.set(logRef, entry);
+      });
+      return { id: logRef.id, ...entry };
+    }),
+
     reverse: wrap(async (logId, note) => {
       const b = base();
       const origRef = doc(db, b, 'log', logId);
@@ -219,7 +250,29 @@ export function createFirebaseStore(config) {
         if (!os.exists()) throw new Error('Entry not found.');
         const orig = os.data();
         if (orig.reversedBy) throw new Error('This entry was already corrected.');
-        if (orig.type !== 'deposit' && orig.type !== 'withdraw') throw new Error('Only deposits and withdrawals can be corrected.');
+        if (!['deposit', 'withdraw', 'transfer'].includes(orig.type)) throw new Error('Only deposits, withdrawals and moves can be corrected.');
+        if (orig.type === 'transfer') {
+          const srcRef = doc(db, b, 'envelopes', orig.toEnvelopeId);
+          const dstRef = doc(db, b, 'envelopes', orig.envelopeId);
+          const ss = await tx.get(srcRef);
+          const ds = await tx.get(dstRef);
+          if (!ss.exists() || !ds.exists()) throw new Error('One of those envelopes was removed, so this move can\'t be corrected.');
+          const nextSrc = applyCounts(ss.data().counts, orig.counts, -1, ss.data().name);
+          const nextDst = applyCounts(ds.data().counts, orig.counts, 1, ds.data().name);
+          tx.update(srcRef, { counts: nextSrc });
+          tx.update(dstRef, { counts: nextDst });
+          tx.set(newRef, {
+            type: 'reversal', direction: 'move', reverses: logId, originalType: 'transfer',
+            envelopeId: orig.toEnvelopeId, envelopeName: ss.data().name,
+            toEnvelopeId: orig.envelopeId, toEnvelopeName: ds.data().name,
+            counts: cleanCounts(orig.counts), amount: orig.amount, note: note || '',
+            envelopeBalanceAfter: totalOf(nextSrc), toBalanceAfter: totalOf(nextDst),
+            safeBalanceAfter: totalOf(sumCounts(latestEnvelopes.map((e) => e.counts))),
+            clientTs: Date.now(), ts: serverTimestamp(),
+          });
+          tx.update(origRef, { reversedBy: newRef.id });
+          return;
+        }
         const envRef = doc(db, b, 'envelopes', orig.envelopeId);
         const es = await tx.get(envRef);
         if (!es.exists()) throw new Error(`"${orig.envelopeName}" was removed, so this entry can't be corrected.`);
