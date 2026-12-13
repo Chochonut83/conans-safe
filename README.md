@@ -27,9 +27,10 @@ It installs to your Android home screen as an app (with the safe icon), and sync
 3. **Build → Firestore Database → Create database.** Pick a Canadian location (`northamerica-northeast1`, Montréal) and start in **production mode**.
 4. Go to **Firestore → Rules**, replace everything with the contents of [`firestore.rules`](firestore.rules), and tap **Publish**.
 5. Go to **Project settings (gear) → General → Your apps → Web (`</>`)**, register an app called "Conan's Safe" (no hosting checkbox needed), and copy the `firebaseConfig` block.
-6. Put that config in the GitHub repo: **Settings → Secrets and variables → Actions → Variables → New repository variable**, name `FIREBASE_CONFIG`, value = the pasted block. Then re-run the **Build & deploy** action (or push any change).
+6. Paste that config into `src/config.js` (already done for the `conan-safe` project). You can also set it as a repository variable named `FIREBASE_CONFIG` instead (**Settings → Secrets and variables → Actions → Variables**).
+7. After you create your own account in the app, go to **Authentication → Settings → User actions** and turn off **Enable create (sign-up)** so no one else can make an account.
 
-Until step 6 is done, the app runs in **demo mode**: it fully works, but the data stays only on that phone.
+Without a config, the app runs in **demo mode**: it fully works, but the data stays only on that phone.
 
 ### Optional: also host on Firebase Hosting
 
