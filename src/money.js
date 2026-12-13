@@ -1,11 +1,13 @@
 // Canadian bills tracked by Conan's Safe, largest first. Colours follow the real notes.
 export const BILLS = [
-  { key: 'b100', value: 100, label: '$100', color: '#a8743e' },
-  { key: 'b50', value: 50, label: '$50', color: '#c8473d' },
-  { key: 'b20', value: 20, label: '$20', color: '#3f9a5a' },
-  { key: 'b10', value: 10, label: '$10', color: '#8a5bb5' },
-  { key: 'b5', value: 5, label: '$5', color: '#3b82c4' },
+  { key: 'b100', value: 100, label: '$100', color: '#a8743e', photo: 'https://live.staticflickr.com/65535/53480921173_d041a0a09d_b.jpg' },
+  { key: 'b50', value: 50, label: '$50', color: '#c8473d', photo: 'https://live.staticflickr.com/65535/53480843708_162117e9b0_b.jpg' },
+  { key: 'b20', value: 20, label: '$20', color: '#3f9a5a', photo: 'https://live.staticflickr.com/7087/7129211887_2a307a3561_b.jpg' },
+  { key: 'b10', value: 10, label: '$10', color: '#8a5bb5', photo: 'https://live.staticflickr.com/65535/8693039429_c512be1b6d_b.jpg' },
+  { key: 'b5', value: 5, label: '$5', color: '#3b82c4', photo: 'https://live.staticflickr.com/65535/8693039417_427c833f9f_b.jpg' },
 ];
+// Bill photos: Bank of Canada official image gallery (non-commercial use, shown unaltered, credited).
+export const PHOTO_CREDIT_URL = 'https://www.bankofcanada.ca/banknotes/image-gallery';
 
 export const emptyCounts = () => ({ b100: 0, b50: 0, b20: 0, b10: 0, b5: 0 });
 

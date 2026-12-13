@@ -228,3 +228,17 @@ input:focus, .text:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba
 .toast.ok { background: #1f5c4b; }
 .toast.error { background: #6b2620; }
 .toast.warn { background: #5d4716; }
+
+/* ---------- bill photos ---------- */
+.bill-pic { position: relative; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.bill-pic img { display: block; width: 66px; height: 34px; object-fit: contain; border-radius: 4px; background: #0a171c; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+.bill-pic.big img { width: 92px; height: 46px; }
+.bill-pic-label { font-size: 12px; font-weight: 800; color: color-mix(in srgb, var(--c) 55%, #fff); letter-spacing: 0.2px; }
+.bill-pic.noimg img { display: none; }
+.bill-pic.noimg .bill-pic-label { display: inline-flex; align-items: center; justify-content: center; min-width: 56px; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 14px; color: #fff; background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 70%, #000)); }
+.bill-table td:first-child { padding-top: 7px; padding-bottom: 7px; }
+.credit { text-align: center; font-size: 12px; color: var(--muted); margin: 22px 0 0; }
+.credit a, .details a { color: var(--gold2); }
+.banner { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin: 6px 0 12px; border-radius: 14px; background: rgba(226, 87, 76, 0.12); border: 1px solid rgba(226, 87, 76, 0.45); font-size: 14px; }
+.banner strong { color: var(--out); }
+.banner .btn { align-self: flex-start; }

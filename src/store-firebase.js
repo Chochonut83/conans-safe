@@ -22,6 +22,7 @@ import {
   limit,
   runTransaction,
   serverTimestamp,
+  getDocsFromServer,
 } from 'firebase/firestore';
 import { applyCounts, cleanCounts, emptyCounts, totalOf, sumCounts } from './money.js';
 
@@ -39,11 +40,20 @@ const friendly = (err) => {
     'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
     'auth/network-request-failed': 'No internet connection.',
     'auth/operation-not-allowed': 'Email sign-in isn\'t turned on in Firebase yet (Authentication → Sign-in method → Email/Password).',
-    'permission-denied': 'Firebase refused the request. Check that the Firestore rules from the repo are published.',
-    unavailable: 'You\'re offline. Connect to the internet to save changes.',
+    'permission-denied': 'Firebase refused the request — the Firestore rules from the repo are not published yet (Firestore Database → Rules → paste → Publish).',
+    'not-found': 'Your Firestore database doesn\'t exist yet. In Firebase open Firestore Database → Create database (ID "(default)").',
+    'failed-precondition': 'Firestore isn\'t fully set up yet for this project (Firestore Database → Create database).',
+    unavailable: 'Can\'t reach Firebase right now. Check your internet connection.',
+    timeout: 'Firebase didn\'t answer. Make sure Firestore Database is created for the conan-safe project, then try again.',
   };
-  return new Error(map[code] || err?.message || 'Something went wrong.');
+  if (code === 'not-found' || /database.*does not exist/i.test(err?.message || '')) return new Error(map['not-found']);
+  return new Error((map[code] || err?.message || 'Something went wrong.') + (code ? ` [${code}]` : ''));
 };
+const withTimeout = (p, ms = 15000) =>
+  Promise.race([
+    p,
+    new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timeout'), { code: 'timeout' })), ms)),
+  ]);
 
 export function createFirebaseStore(config) {
   const app = initializeApp(config);
@@ -63,7 +73,7 @@ export function createFirebaseStore(config) {
 
   const wrap = (fn) => async (...args) => {
     try {
-      return await fn(...args);
+      return await withTimeout(fn(...args));
     } catch (e) {
       throw e?.code ? friendly(e) : e;
     }
@@ -85,6 +95,15 @@ export function createFirebaseStore(config) {
     }),
 
     // ---- data ----
+    // Reads straight from the server (not the phone's cache) to prove the database + rules work.
+    check: async () => {
+      try {
+        await withTimeout(getDocsFromServer(query(collection(db, base(), 'envelopes'), limit(1))), 12000);
+      } catch (e) {
+        throw friendly(e);
+      }
+    },
+
     subscribe(fn, onError) {
       const b = base();
       let envs = null;

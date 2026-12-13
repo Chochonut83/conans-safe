@@ -1,10 +1,10 @@
 import './style.css';
-import { BILLS, emptyCounts, cleanCounts, totalOf, billCountOf, sumCounts, money, LOG_LABELS, KIND_LABEL } from './money.js';
+import { BILLS, PHOTO_CREDIT_URL, emptyCounts, cleanCounts, totalOf, billCountOf, sumCounts, money, LOG_LABELS, KIND_LABEL } from './money.js';
 import { firebaseConfig } from './config.js';
 import { createLocalStore } from './store-local.js';
 import { biometricsAvailable, biometricsEnrolled, enrollBiometrics, unlockWithBiometrics, forgetBiometrics } from './lock.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const AUTO_LOCK_HIDDEN_MS = 30 * 1000; // lock if the app was in the background for 30 s
 const AUTO_LOCK_IDLE_MS = 5 * 60 * 1000; // lock after 5 min without a tap
 
@@ -63,6 +63,7 @@ const state = {
   authMode: 'signin',
   bioAvailable: false,
   unsub: null,
+  connError: '',
 };
 const root = document.getElementById('root');
 
@@ -104,8 +105,22 @@ function startData() {
       state.loaded = true;
       if (state.phase === 'app') renderMain();
     },
-    (err) => toast(err.message, 'error')
+    (err) => {
+      state.connError = err.message;
+      if (state.phase === 'app') renderMain();
+    }
   );
+  checkConnection();
+}
+async function checkConnection() {
+  if (!state.store.check) return;
+  try {
+    await state.store.check();
+    state.connError = '';
+  } catch (e) {
+    state.connError = e.message;
+  }
+  if (state.phase === 'app') renderMain();
 }
 function stopData() {
   state.unsub?.();
@@ -278,8 +293,11 @@ function renderMain() {
     main.innerHTML = '<div class="loading"><div class="spinner"></div><p class="muted">Opening the safe…</p></div>';
     return;
   }
+  const banner = state.connError
+    ? `<div class="banner"><strong>Can't save to Firebase</strong><span>${esc(state.connError)}</span><button class="btn small ghost" data-action="retry-conn">Try again</button></div>`
+    : '';
   main.innerHTML =
-    state.tab === 'safe' ? viewSafe() : state.tab === 'log' ? viewLog() : viewMove(state.tab);
+    banner + (state.tab === 'safe' ? viewSafe() : state.tab === 'log' ? viewLog() : viewMove(state.tab));
   if (keep) {
     const el = main.querySelector(`[data-key="${keep.key}"]`);
     if (el) {
@@ -308,7 +326,7 @@ function viewSafe() {
     <table class="bill-table">
       <thead><tr><th>Bill</th><th class="num">Count</th><th class="num">Total</th></tr></thead>
       <tbody>
-        ${BILLS.map((b) => `<tr><td>${chip(b)}</td><td class="num">${all[b.key].toLocaleString('en-CA')}</td><td class="num">${money(all[b.key] * b.value)}</td></tr>`).join('')}
+        ${BILLS.map((b) => `<tr><td>${billPic(b)}</td><td class="num">${all[b.key].toLocaleString('en-CA')}</td><td class="num">${money(all[b.key] * b.value)}</td></tr>`).join('')}
       </tbody>
       <tfoot><tr><td>Total</td><td class="num">${bills.toLocaleString('en-CA')}</td><td class="num">${money(total)}</td></tr></tfoot>
     </table>
@@ -319,9 +337,16 @@ function viewSafe() {
     <button class="btn small ghost" data-action="new-env">${ICON.plus}<span>New</span></button>
   </div>
   ${envs.length ? `<div class="env-list">${envs.map(envCard).join('')}</div>` : emptyEnvelopes()}
+  <p class="credit">Bank note images: <a href="${PHOTO_CREDIT_URL}" target="_blank" rel="noopener">Bank of Canada</a></p>
   `;
 }
 const chip = (b, extra = '') => `<span class="bill" style="--c:${b.color}">${b.label}${extra}</span>`;
+// Real bill photo (Bank of Canada) with the coloured chip as a fallback if the photo can't load.
+const billPic = (b, size = '') => `
+  <span class="bill-pic ${size}" style="--c:${b.color}">
+    <img src="${b.photo}" alt="${b.label} bill" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('noimg')" />
+    <span class="bill-pic-label">${b.label}</span>
+  </span>`;
 const emptyEnvelopes = () => `
   <div class="empty">
     <div class="empty-icon">${ICON.envelope}</div>
@@ -371,7 +396,7 @@ function viewMove(type) {
     const v = f.counts[b.key] || '';
     return `
     <div class="bill-row" data-bill="${b.key}">
-      <div class="bill-left">${chip(b)}${!isDep && env ? `<span class="have">${have} in envelope</span>` : ''}</div>
+      <div class="bill-left">${billPic(b, 'big')}${!isDep && env ? `<span class="have">${have} in envelope</span>` : ''}</div>
       <div class="stepper">
         <button class="step" data-action="step" data-type="${type}" data-bill="${b.key}" data-d="-1" aria-label="One less ${b.label}">${ICON.minus}</button>
         <input class="count" data-key="${type}-${b.key}" data-type="${type}" data-bill="${b.key}" inputmode="numeric" pattern="[0-9]*" placeholder="0" value="${v}" aria-label="Number of ${b.label} bills" />
@@ -455,7 +480,7 @@ function openReview(type) {
   const before = totalOf(env.counts);
   const after = before + (isDep ? t : -t);
   const lines = BILLS.filter((b) => c[b.key])
-    .map((b) => `<tr><td>${chip(b)}</td><td class="num">× ${c[b.key]}</td><td class="num">${money(c[b.key] * b.value)}</td></tr>`)
+    .map((b) => `<tr><td>${billPic(b)}</td><td class="num">× ${c[b.key]}</td><td class="num">${money(c[b.key] * b.value)}</td></tr>`)
     .join('');
   openSheet(`
     <h2>${isDep ? 'Confirm deposit' : 'Confirm withdrawal'}</h2>
@@ -561,7 +586,7 @@ function openLogEntry(id) {
   if (!l) return;
   const canFix = (l.type === 'deposit' || l.type === 'withdraw') && !l.reversedBy;
   const lines = BILLS.filter((b) => l.counts?.[b.key])
-    .map((b) => `<tr><td>${chip(b)}</td><td class="num">× ${l.counts[b.key]}</td><td class="num">${money(l.counts[b.key] * b.value)}</td></tr>`)
+    .map((b) => `<tr><td>${billPic(b)}</td><td class="num">× ${l.counts[b.key]}</td><td class="num">${money(l.counts[b.key] * b.value)}</td></tr>`)
     .join('');
   const fixedBy = l.reversedBy && state.log.find((x) => x.id === l.reversedBy);
   const orig = l.reverses && state.log.find((x) => x.id === l.reverses);
@@ -636,7 +661,7 @@ function openEnvelope(id) {
       <div class="env-total big">${money(t)}</div>
     </div>
     <table class="bill-table"><tbody>
-      ${BILLS.map((b) => `<tr><td>${chip(b)}</td><td class="num">${e.counts[b.key]}</td><td class="num">${money(e.counts[b.key] * b.value)}</td></tr>`).join('')}
+      ${BILLS.map((b) => `<tr><td>${billPic(b)}</td><td class="num">${e.counts[b.key]}</td><td class="num">${money(e.counts[b.key] * b.value)}</td></tr>`).join('')}
     </tbody></table>
     <div class="sheet-actions two">
       <button class="btn gold" data-action="goto-move" data-type="deposit" data-id="${e.id}">${ICON.deposit}<span>Deposit</span></button>
@@ -662,6 +687,7 @@ function openSettings() {
       ${cloud ? `<dt>Account</dt><dd>${esc(state.store.user()?.email)}</dd>` : ''}
       <dt>Fingerprint unlock</dt><dd>${enrolled ? 'On for this phone' : 'Off'}</dd>
       <dt>Auto-lock</dt><dd>30 s in background · 5 min idle</dd>
+      <dt>Bill photos</dt><dd><a href="${PHOTO_CREDIT_URL}" target="_blank" rel="noopener">Bank of Canada</a></dd>
       <dt>Version</dt><dd>${VERSION}</dd>
     </dl>
     <div class="stack">
@@ -724,6 +750,11 @@ document.addEventListener('click', async (ev) => {
       break;
     case 'close-sheet':
       closeSheet();
+      break;
+    case 'retry-conn':
+      btn.disabled = true;
+      await checkConnection();
+      if (!state.connError) toast('Connected to Firebase.', 'ok');
       break;
     case 'lock':
       lock();
