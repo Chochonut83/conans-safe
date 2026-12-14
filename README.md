@@ -25,7 +25,7 @@ It installs to your Android home screen as an app (with the safe icon), and sync
 1. Open https://console.firebase.google.com and **create a project** (e.g. `conans-safe`). Google Analytics isn't needed.
 2. **Build → Authentication → Get started → Sign-in method → Email/Password → Enable → Save.**
 3. **Build → Firestore Database → Create database.** Pick a Canadian location (`northamerica-northeast1`, Montréal) and start in **production mode**.
-4. Go to **Firestore → Rules**, replace everything with the contents of [`firestore.rules`](firestore.rules), and tap **Publish**.
+4. Go to **Firestore → Rules**, replace everything with the contents of [`firestore.rules`](firestore.rules), change `OWNER_EMAIL` to the email you sign in with (only that account can open the safe), and tap **Publish**. Deploys never change the rules; they're only managed here.
 5. Go to **Project settings (gear) → General → Your apps → Web (`</>`)**, register an app called "Conan's Safe" (no hosting checkbox needed), and copy the `firebaseConfig` block.
 6. Paste that config into `src/config.js` (already done for the `conan-safe` project). You can also set it as a repository variable named `FIREBASE_CONFIG` instead (**Settings → Secrets and variables → Actions → Variables**).
 7. After you create your own account in the app, go to **Authentication → Settings → User actions** and turn off **Enable create (sign-up)** so no one else can make an account.
@@ -34,7 +34,7 @@ Without a config, the app runs in **demo mode**: it fully works, but the data st
 
 ### Optional: also host on Firebase Hosting
 
-On **Project settings → Service accounts → Generate new private key**, add the downloaded JSON as a repository **secret** named `FIREBASE_SERVICE_ACCOUNT`. Each push then also deploys to `https://<project-id>.web.app` and publishes the Firestore rules automatically. If that step fails with a permissions error, open Google Cloud **IAM** for the project and give the `firebase-adminsdk` service account the **Firebase Admin** role.
+On **Project settings → Service accounts → Generate new private key**, add the downloaded JSON as a repository **secret** named `FIREBASE_SERVICE_ACCOUNT`. Each push then also deploys to `https://<project-id>.web.app`. If that step fails with a permissions error, open Google Cloud **IAM** for the project and give the `firebase-adminsdk` service account the **Firebase Admin** role.
 
 ## Install on Android
 
