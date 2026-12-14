@@ -56,7 +56,7 @@ jobs:
         with:
           name: dist
           path: dist
-      - name: Deploy to Firebase Hosting + Firestore rules
+      - name: Deploy to Firebase Hosting (rules are managed in the Firebase console)
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -67,5 +67,5 @@ jobs:
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           PROJECT=$(jq -r .project_id "$RUNNER_TEMP/sa.json")
-          npx --yes firebase-tools@latest deploy --only hosting,firestore:rules --project "$PROJECT" --non-interactive
+          npx --yes firebase-tools@latest deploy --only hosting --project "$PROJECT" --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"

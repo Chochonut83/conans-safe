@@ -23,6 +23,19 @@ export const cleanCounts = (c = {}) => {
 export const totalOf = (c = {}) => BILLS.reduce((s, b) => s + (c[b.key] || 0) * b.value, 0);
 export const billCountOf = (c = {}) => BILLS.reduce((s, b) => s + (c[b.key] || 0), 0);
 
+/** Difference between what the app thinks is there and what was physically counted. */
+export function diffCounts(expected, actual) {
+  const plus = emptyCounts();
+  const minus = emptyCounts();
+  for (const b of BILLS) {
+    const d = (actual[b.key] || 0) - (expected[b.key] || 0);
+    if (d > 0) plus[b.key] = d;
+    if (d < 0) minus[b.key] = -d;
+  }
+  const changed = BILLS.some((b) => plus[b.key] || minus[b.key]);
+  return { plus, minus, net: totalOf(actual) - totalOf(expected), changed };
+}
+
 export const sumCounts = (list) => {
   const out = emptyCounts();
   for (const c of list) for (const b of BILLS) out[b.key] += c?.[b.key] || 0;
@@ -56,6 +69,8 @@ export const LOG_LABELS = {
   deposit: 'Deposit',
   withdraw: 'Withdrawal',
   transfer: 'Move',
+  count_check: 'Count check',
+  goal_set: 'Goal',
   reversal: 'Correction',
   envelope_created: 'Created',
   envelope_renamed: 'Renamed',

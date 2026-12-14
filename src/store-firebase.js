@@ -23,8 +23,9 @@ import {
   runTransaction,
   serverTimestamp,
   getDocsFromServer,
+  getDocs,
 } from 'firebase/firestore';
-import { applyCounts, cleanCounts, emptyCounts, totalOf, sumCounts } from './money.js';
+import { applyCounts, cleanCounts, emptyCounts, totalOf, sumCounts, diffCounts } from './money.js';
 
 const LOG_LIMIT = 2000;
 
@@ -208,6 +209,55 @@ export function createFirebaseStore(config) {
         tx.set(logRef, entry);
       });
       return { id: logRef.id, ...entry };
+    }),
+
+    countCheck: wrap(async (envelopeId, actual, note) => {
+      const b = base();
+      const a = cleanCounts(actual);
+      const envRef = doc(db, b, 'envelopes', envelopeId);
+      const logRef = doc(collection(db, b, 'log'));
+      let entry;
+      await runTransaction(db, async (tx) => {
+        const s = await tx.get(envRef);
+        if (!s.exists()) throw new Error('That envelope no longer exists.');
+        const env = s.data();
+        const expected = cleanCounts(env.counts);
+        const d = diffCounts(expected, a);
+        entry = {
+          type: 'count_check', direction: d.net > 0 ? 'in' : d.net < 0 ? 'out' : 'none',
+          envelopeId, envelopeName: env.name, expected, actual: a, plus: d.plus, minus: d.minus,
+          matched: !d.changed, counts: emptyCounts(), amount: Math.abs(d.net), note: note || '',
+          envelopeBalanceAfter: totalOf(a), safeBalanceAfter: safeTotalWith(envelopeId, a),
+          clientTs: Date.now(), ts: serverTimestamp(),
+        };
+        if (d.changed) tx.update(envRef, { counts: a });
+        tx.set(logRef, entry);
+      });
+      return { id: logRef.id, ...entry };
+    }),
+
+    setGoal: wrap(async (envelopeId, goal) => {
+      const b = base();
+      const envRef = doc(db, b, 'envelopes', envelopeId);
+      const logRef = doc(collection(db, b, 'log'));
+      await runTransaction(db, async (tx) => {
+        const s = await tx.get(envRef);
+        if (!s.exists()) throw new Error('That envelope no longer exists.');
+        tx.update(envRef, { goal });
+        tx.set(logRef, {
+          type: 'goal_set', direction: 'none', envelopeId, envelopeName: s.data().name, goal,
+          counts: emptyCounts(), amount: 0, clientTs: Date.now(), ts: serverTimestamp(),
+        });
+      });
+    }),
+
+    // Whole history (not just the newest 2000) for backups.
+    fetchAllLog: wrap(async () => {
+      const s = await getDocs(query(collection(db, base(), 'log'), orderBy('clientTs', 'desc')));
+      return s.docs.map((d) => {
+        const x = d.data();
+        return { id: d.id, ...x, serverTs: x.ts?.toMillis?.() || null };
+      });
     }),
 
     transfer: wrap(async (fromId, toId, counts, note) => {

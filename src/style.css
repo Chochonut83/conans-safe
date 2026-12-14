@@ -251,3 +251,27 @@ input:focus, .text:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba
 .stack-tight { display: flex; flex-direction: column; gap: 6px; }
 .sheet-actions.three .btn { padding: 0 10px; font-size: 15px; }
 .tab span { font-size: 11px; }
+
+/* ---------- v1.3: goals, step size, count check ---------- */
+.goal { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; width: 100%; }
+.goal.big { margin: 4px 0 10px; }
+.goal-bar { height: 6px; border-radius: 9px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.goal.big .goal-bar { height: 9px; }
+.goal-bar span { display: block; height: 100%; border-radius: 9px; background: linear-gradient(90deg, var(--teal), var(--in)); }
+.goal.done .goal-bar span { background: linear-gradient(90deg, var(--gold), var(--gold2)); }
+.goal-text { font-size: 12px; color: var(--muted); }
+.goal.big .goal-text { font-size: 13px; }
+.goal-label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); font-weight: 600; flex: none; }
+.goal-label svg { width: 18px; height: 18px; color: var(--gold2); }
+.step-size { display: flex; align-items: center; gap: 6px; margin-top: 14px; flex-wrap: wrap; font-size: 13px; }
+.step-size .muted { margin-right: 2px; }
+.seg { min-width: 40px; height: 32px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; font-size: 13px; cursor: pointer; }
+.seg small { font-weight: 600; opacity: 0.75; }
+.seg.on { background: var(--gold); color: var(--gold-ink); border-color: transparent; }
+.count-btn { margin: 4px 0 6px; }
+.check-row .row-sub { font-size: 16px; }
+.diff .ok, .check-sum .ok { color: var(--in); display: inline-grid; }
+.diff .ok svg { width: 20px; height: 20px; }
+.check-sum { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 14px; margin: 12px 0; border-radius: 12px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.check-sum .in, .check-sum .out { font-weight: 800; }
+.log-icon.count { background: rgba(47, 181, 154, 0.13); color: var(--teal); }

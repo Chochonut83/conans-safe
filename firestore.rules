@@ -1,12 +1,16 @@
 rules_version = '2';
 
-// Conan's Safe — only the signed-in owner can see or change their own safe.
+// Conan's Safe — only the owner's account can see or change the safe.
 // The history log is append-only: entries can't be edited or deleted, only marked as corrected.
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Only ONE account may ever open the safe. The real rules in the Firebase console have the
+    // owner's email in place of OWNER_EMAIL (kept out of this public repo on purpose).
     function isOwner(uid) {
-      return request.auth != null && request.auth.uid == uid;
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email.lower() == 'OWNER_EMAIL';
     }
 
     function validCounts(c) {

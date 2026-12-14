@@ -1,5 +1,5 @@
 // Demo store: keeps everything on this device only (used until Firebase is connected).
-import { applyCounts, cleanCounts, emptyCounts, totalOf, sumCounts } from './money.js';
+import { applyCounts, cleanCounts, emptyCounts, totalOf, sumCounts, diffCounts } from './money.js';
 
 const KEY = 'conans-safe.demo.v1';
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -143,6 +143,32 @@ export function createLocalStore() {
       orig.reversedBy = entry.id;
       save();
       return entry;
+    },
+    async countCheck(envelopeId, actual, note) {
+      const env = data.envelopes[envelopeId];
+      if (!env) throw new Error('That envelope no longer exists.');
+      const a = cleanCounts(actual);
+      const expected = cleanCounts(env.counts);
+      const d = diffCounts(expected, a);
+      if (d.changed) env.counts = a;
+      const entry = addLog({
+        type: 'count_check', direction: d.net > 0 ? 'in' : d.net < 0 ? 'out' : 'none',
+        envelopeId, envelopeName: env.name, expected, actual: a, plus: d.plus, minus: d.minus,
+        matched: !d.changed, counts: emptyCounts(), amount: Math.abs(d.net), note: note || '',
+        envelopeBalanceAfter: totalOf(a), safeBalanceAfter: safeTotalWith(envelopeId, a),
+      });
+      save();
+      return entry;
+    },
+    async setGoal(envelopeId, goal) {
+      const env = data.envelopes[envelopeId];
+      if (!env) throw new Error('That envelope no longer exists.');
+      env.goal = goal;
+      addLog({ type: 'goal_set', direction: 'none', envelopeId, envelopeName: env.name, goal, counts: emptyCounts(), amount: 0 });
+      save();
+    },
+    async fetchAllLog() {
+      return snapshot().log;
     },
     async resetDemo() {
       data = { envelopes: {}, log: [] };
