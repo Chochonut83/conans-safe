@@ -4,7 +4,7 @@ import { firebaseConfig } from './config.js';
 import { createLocalStore } from './store-local.js';
 import { biometricsAvailable, biometricsEnrolled, enrollBiometrics, unlockWithBiometrics, forgetBiometrics } from './lock.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const AUTO_LOCK_HIDDEN_MS = 30 * 1000; // lock if the app was in the background for 30 s
 const AUTO_LOCK_IDLE_MS = 5 * 60 * 1000; // lock after 5 min without a tap
 
@@ -312,7 +312,7 @@ function renderMain() {
       try { el.setSelectionRange(keep.s, keep.e); } catch {}
     }
   }
-  if (state.tab === 'deposit' || state.tab === 'withdraw') updateMoveTotals();
+  updateMoveTotals(); // does nothing on tabs without a bill form
 }
 
 // ---------------------------------------------------------------- Safe tab
@@ -457,6 +457,7 @@ function viewMove(type) {
   <div class="bills-card ${env ? '' : 'dim'}">${rows}</div>
   <label class="field-label" for="note-${type}">Note <span class="muted">(optional)</span></label>
   <input id="note-${type}" class="text" data-key="note-${type}" data-note="${type}" maxlength="80" placeholder="${T.note}" value="${esc(f.note)}" />
+  <p class="hint" id="mv-hint"></p>
   <div class="move-bar">
     <div class="move-sum">
       <div class="move-label">${T.doing}</div>
@@ -467,14 +468,13 @@ function viewMove(type) {
       <button class="btn ghost small" data-action="clear-form" data-type="${type}">Clear</button>
       <button class="btn gold" id="mv-review" data-action="review" data-type="${type}">Review</button>
     </div>
-  </div>
-  <p class="hint" id="mv-hint"></p>`;
+  </div>`;
 }
 
 const STEP_SIZES = [1, 10, 25, 50, 100];
 function stepSizePicker() {
   return `<div class="step-size"><span class="muted">Tap +/− by</span>
-    ${STEP_SIZES.map((n) => `<button class="seg ${state.stepSize === n ? 'on' : ''}" data-action="step-size" data-n="${n}">${n === 100 ? '100 <small>strap</small>' : n}</button>`).join('')}
+    <span class="segs">${STEP_SIZES.map((n) => `<button class="seg ${state.stepSize === n ? 'on' : ''}" data-action="step-size" data-n="${n}">${n === 100 ? '100 <small>strap</small>' : n}</button>`).join('')}</span>
   </div>`;
 }
 
@@ -757,8 +757,7 @@ function openEnvelope(id) {
   openSheet(`
     <div class="sheet-env-head">
       <span class="env-icon ${e.kind}">${ICON[e.kind] || ICON.envelope}</span>
-      <div><h2>${esc(e.name)}</h2><p class="muted">${KIND_LABEL[e.kind] || 'Envelope'} · ${plural(billCountOf(e.counts), 'bill')}</p></div>
-      <div class="env-total big">${money(t)}</div>
+      <div><h2>${esc(e.name)}</h2><div class="env-total big">${money(t)}</div><p class="muted">${KIND_LABEL[e.kind] || 'Envelope'} · ${plural(billCountOf(e.counts), 'bill')}</p></div>
     </div>
     ${goalBar(e, true)}
     <table class="bill-table"><tbody>
